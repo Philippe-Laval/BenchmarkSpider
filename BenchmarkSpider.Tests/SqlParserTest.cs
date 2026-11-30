@@ -133,6 +133,16 @@ public sealed class SqlParserTest
     }
 
     [TestMethod]
+    public void GetSql_SelectWithAs()
+    {
+        ParsedSql sql = SqlParser.GetSql(Schema(), "SELECT COUNT(*) AS total_singers FROM singer;");
+
+        sql = SqlParser.GetSql(Schema(), "SELECT AVG(Age) AS average_age, MIN(Age) AS minimum_age, MAX(Age) AS maximum_age FROM singer WHERE Country = 'France';");
+
+    }
+
+
+    [TestMethod]
     public void GetSql_UnknownColumn_Throws()
     {
         Assert.ThrowsExactly<SqlParseException>(() => SqlParser.GetSql(Schema(), "SELECT nope FROM singer"));
