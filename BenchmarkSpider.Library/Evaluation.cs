@@ -1,4 +1,7 @@
 using BenchmarkSpider.Library.Parsers;
+using Cyqwel.Dialects;
+using Cyqwel.Generation;
+using Cyqwel.Library.Rewriters;
 using System.Globalization;
 using System.Text;
 
@@ -798,6 +801,19 @@ public partial class SpiderEvaluator
         var scores = result.Scores;
         var kmaps = new Dictionary<string, Dictionary<string, string>>();
 
+        #region Added for transformation of sql before Spider sql parser
+        // The predicted SQL may be invalid, so we catch exceptions and replace it with an empty SQL representation
+        var pipeline = NormalizationPipeline.ForSpiderParser();
+
+        // Looking at Spider gold examples, we ajust the options
+        SqlGenerationOptions options = new()
+        {
+            PrettyPrint = false,
+            UppercaseKeywords = true,
+            FunctionNameCase = FunctionNameCase.Lower
+        };
+        #endregion
+
         foreach (var (pStr, gStr, dbId) in items)
         {
             var db = dbs[dbId];
@@ -806,18 +822,38 @@ public partial class SpiderEvaluator
             var dbPath = Path.Combine(dbDir, dbId, dbId + ".sqlite");
             var schema = SqlSchema.GetSchemasFromSqlite(dbPath);
 
+            // The gold SQL is guaranteed to be valid
             var gSql = SqlParser.GetSql(schema, gStr);
             var hardness = evaluator.EvalHardness(gSql);
             scores[hardness].Count++;
             scores["all"].Count++;
 
             ParsedSql pSql;
+            string pStrMod = pStr;
             try
             {
-                pSql = SqlParser.GetSql(schema, pStr);
+                // The predicted SQL may be invalid, so we catch exceptions and replace it with an empty SQL representation
+
+                try
+                {
+                    // We transform the predicted SQL to be compatible with the Spider SQL parser, which may involve normalization and adjustments
+                    var predicted = SqlDialects.Sqlite.Parse(pStr).Statements.First();
+                    pStrMod = pipeline.Normalize(predicted).ToSql(SqlDialects.Sqlite, options);
+                }
+                catch (Exception)
+                {
+                    log?.Invoke($"Could not normalize SQL:{pStr}");
+                    pStrMod = pStr;
+                }
+
+                pSql = SqlParser.GetSql(schema, pStrMod);
             }
             catch (Exception)
             {
+                log?.Invoke($"dbId: {dbId}");
+                log?.Invoke($"Could not parse SQL: {pStrMod}");
+                log?.Invoke($"");
+
                 pSql = EmptySql();
                 result.EvalErrorCount++;
                 log?.Invoke($"eval_err_num:{result.EvalErrorCount}");
@@ -828,7 +864,7 @@ public partial class SpiderEvaluator
             var pValid = BuildValidColUnits(pSql.From.TableUnits, schema);
             pSql = RebuildSqlCol(pValid, RebuildSqlVal(pSql), kmap)!;
 
-            if (EvalExecMatch(dbPath, pStr, gStr, pSql, gSql))
+            if (EvalExecMatch(dbPath, pStrMod, gStr, pSql, gSql))
             {
                 scores[hardness].Exec += 1;
                 scores["all"].Exec += 1;
@@ -839,6 +875,7 @@ public partial class SpiderEvaluator
             if (!exact)
             {
                 log?.Invoke($"{hardness} pred: {pStr}");
+                log?.Invoke($"{hardness} pred modified: {pStrMod}");
                 log?.Invoke($"{hardness} gold: {gStr}");
                 log?.Invoke("");
             }
