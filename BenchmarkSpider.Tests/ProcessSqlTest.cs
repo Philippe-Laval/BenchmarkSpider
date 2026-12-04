@@ -112,7 +112,7 @@ namespace BenchmarkSpider.Library.Tests
         }
 
         /// <summary>
-        /// Shows that the parser can not parse IN operator : YEAR IN('2014', '2015') but can parse OR operator : YEAR = 2014 OR YEAR = 2015    
+        /// Shows that the parser can not parse CASE operator : CASE WHEN Age > 40 THEN 1 ELSE 0 END    
         /// </summary>
         /// <param name="pStr"></param>
         [TestMethod]
